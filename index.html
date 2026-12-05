@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SITASI Voice Bridge — Mikrofon Penyimak Qur'an</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 14px; background: #064e3b; color: #f8fafc;
+      display: flex; flex-direction: column; justify-content: space-between; min-height: 100vh;
+    }
+    .card {
+      background: #ffffff; color: #0f172a; border-radius: 16px; padding: 14px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.25); display: flex; flex-direction: column; gap: 10px;
+    }
+    .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .title { font-size: 13px; font-weight: 800; color: #065f46; }
+    .badge {
+      font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      background: #fef3c7; color: #92400e;
+    }
+    .badge.active { background: #d1fae5; color: #065f46; animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
+    .transcript-box {
+      min-height: 68px; background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 12px;
+      padding: 10px; text-align: right; direction: rtl; font-size: 20px; font-weight: 700;
+      color: #1e293b; display: flex; align-items: center; justify-content: flex-start;
+    }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button {
+      border: none; border-radius: 10px; padding: 10px; font-size: 12px; font-weight: 800;
+      cursor: pointer; transition: 0.15s;
+    }
+    .btn-toggle { background: #059669; color: #fff; }
+    .btn-toggle.stop { background: #e11d48; color: #fff; }
+    .btn-close { background: #e2e8f0; color: #334155; }
+    .hint { font-size: 11px; color: #64748b; line-height: 1.4; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <span class="title">🎙️ SITASI Voice Bridge (ar-SA)</span>
+      <span id="status-badge" class="badge">Menghubungkan...</span>
+    </div>
+    <div id="live-text" class="transcript-box">بِسْمِ اللَّهِ...</div>
+    <p id="hint-text" class="hint">
+      Biarkan jendela kecil ini tetap terbuka di sudut layar selama menyimak bacaan di tab utama SITASI.
+    </p>
+    <div class="controls">
+      <button id="btn-toggle" class="btn-toggle" onclick="toggleMic()">Mulai Mikrofon</button>
+      <button class="btn-close" onclick="window.close()">Tutup Jendela</button>
+    </div>
+  </div>
+
+  <script>
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isListening = false;
+    let manualPaused = false;
+
+    function notifyParent(payload) {
+      if (window.opener && !window.opener.closed) {
+        try { window.opener.postMessage(payload, "*"); } catch (e) {}
+      }
+    }
+
+    function updateUi(listening, msg) {
+      const badge = document.getElementById("status-badge");
+      const btn = document.getElementById("btn-toggle");
+      const hint = document.getElementById("hint-text");
+      badge.textContent = listening ? "Menyimak Aktif" : "Jeda / Siap";
+      badge.className = listening ? "badge active" : "badge";
+      btn.textContent = listening ? "Jeda Mikrofon" : "Lanjut Menyimak";
+      btn.className = listening ? "btn-toggle stop" : "btn-toggle";
+      if (msg) hint.textContent = msg;
+      notifyParent({ type: "SITASI_VOICE_BRIDGE_STATUS", listening: listening });
+    }
+
+    async function startMic() {
+      if (!SpeechRec) {
+        updateUi(false, "Browser tidak mendukung Web Speech API. Gunakan Google Chrome / Edge.");
+        return;
+      }
+      if (isListening && recognition) return;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach(t => t.stop());
+      } catch (err) {
+        updateUi(false, "Izin mikrofon ditolak (" + (err.name || "Error") + "). Klik ikon gembok di bilah alamat lalu pilih Izinkan.");
+        return;
+      }
+
+      manualPaused = false;
+      recognition = new SpeechRec();
+      recognition.lang = "ar-SA";
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 3;
+
+      recognition.onstart = () => {
+        isListening = true;
+        updateUi(true, "Silakan baca sambungan ayat Al-Qur'an. Suara otomatis dikirim ke SITASI.");
+      };
+
+      recognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          const text = res[0] ? res[0].transcript : "";
+          if (res.isFinal) {
+            document.getElementById("live-text").textContent = text;
+            notifyParent({ type: "SITASI_VOICE_TRANSCRIPT", text: text, isFinal: true });
+          } else {
+            interim += text + " ";
+          }
+        }
+        if (interim.trim()) {
+          document.getElementById("live-text").textContent = interim.trim();
+          notifyParent({ type: "SITASI_VOICE_TRANSCRIPT", text: interim.trim(), isFinal: false });
+        }
+      };
+
+      recognition.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          manualPaused = true;
+          isListening = false;
+          updateUi(false, "Akses mikrofon ditolak browser.");
+        }
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        if (!manualPaused) {
+          try { recognition.start(); } catch (e) { updateUi(false); }
+        } else {
+          updateUi(false);
+        }
+      };
+
+      try { recognition.start(); } catch (e) {}
+    }
+
+    function stopMic() {
+      manualPaused = true;
+      isListening = false;
+      if (recognition) {
+        try { recognition.stop(); } catch (e) {}
+        recognition = null;
+      }
+      updateUi(false, "Mikrofon dijeda.");
+    }
+
+    function toggleMic() {
+      if (isListening) stopMic();
+      else startMic();
+    }
+
+    window.addEventListener("message", (event) => {
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "SITASI_VOICE_PAUSE") stopMic();
+      else if (data.type === "SITASI_VOICE_RESUME") startMic();
+      else if (data.type === "SITASI_VOICE_STOP") { stopMic(); window.close(); }
+    });
+
+    window.addEventListener("beforeunload", () => {
+      notifyParent({ type: "SITASI_VOICE_BRIDGE_STATUS", listening: false });
+    });
+
+    window.addEventListener("load", startMic);
+  </script>
+</body>
+</html>
