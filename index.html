@@ -12,8 +12,6 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --emerald: #10b981;
-      --emerald-dark: #059669;
-      --amber: #f59e0b;
       --rose: #ef4444;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -177,7 +175,7 @@
       <select id="mic-device-select" title="Pilih Perangkat Mikrofon">
         <option value="">Mikrofon Default Sistem</option>
       </select>
-      <span class="badge active" title="Echo Cancellation + Noise Suppression + Auto Gain aktif">🔇 Peredam Bising ON</span>
+      <span class="badge active" title="Noise Suppression & Adaptive Capture aktif">🔇 Fokus Murajaah ON</span>
     </div>
 
     <div class="meter-wrap">
@@ -209,7 +207,7 @@
       "use strict";
 
       var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      var MIN_CONFIDENCE_THRESHOLD = 0.42;
+      var MIN_CONFIDENCE_THRESHOLD = 0.15;
 
       var state = {
         recognition: null,
@@ -236,7 +234,7 @@
         if (window.opener && !window.opener.closed) {
           try {
             window.opener.postMessage(payload, "*");
-            if (elConn) elConn.textContent = "Terhubung ke SITASI (Fokus Akustik Aktif)";
+            if (elConn) elConn.textContent = "Terhubung ke SITASI (Tajwid & Tempo Alami)";
           } catch (e) {}
         } else if (elConn) {
           elConn.textContent = "Mode Uji Mandiri (Buka dari tombol Mode 3 SITASI)";
@@ -427,7 +425,7 @@
               } catch (e) {
                 updateUiState(false);
               }
-            }, 150);
+            }, 120);
           } else {
             updateUiState(false);
           }
@@ -516,7 +514,6 @@
         pauseBridgeListening(true);
       });
 
-      // Inisialisasi awal
       postToSitasi({ type: "SITASI_VOICE_BRIDGE_STATUS", listening: false });
       populateMicDevices();
       startBridgeListening();
